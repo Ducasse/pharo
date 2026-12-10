@@ -73,8 +73,8 @@ CoResultSet >> fetch: anInteger [
 
 	| newResults |
 	newResults := fetcher next: anInteger.
-	
-	results addAll: (filter complementResults: newResults )
+
+	results addAll: newResults
 ]
 
 { #category : 'fetching' }
