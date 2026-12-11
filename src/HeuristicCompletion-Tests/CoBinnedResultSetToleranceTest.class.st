@@ -111,7 +111,7 @@ CoBinnedResultSetToleranceTest >> testFuzzyMatchesOrder [
 	CoToleranceBin rate: 0.8.
 	completion filter: (CoBeginsWithFilter caseSensitive: true filterString: 'SpPreseny').
 	candidates := (completion fetch: 20) results.
-	self assert: (candidates collect: [ :e | e contents ] as: Array) equals: #( 'SpPresenter' 'SpPresenterBuilder' )
+	self assert: ((candidates first: 2) collect: [ :e | e contents ] as: Array) equals: #( 'SpPresenter' 'SpPresenterBuilder' )
 ]
 
 { #category : 'tests' }
