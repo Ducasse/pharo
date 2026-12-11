@@ -144,17 +144,17 @@ CompletionEngineTest >> setEditorTextWithCaret: aString [
 
 { #category : 'running' }
 CompletionEngineTest >> setUp [
+
 	super setUp.
-	
-	
+
 	editor := RubSmalltalkEditor forTextArea: RubEditingArea new beForSmalltalkCode.
 	interactionEngine := self newCompletionEngine.
 	interactionEngine setEditor: editor.
 	editor completionEngine: interactionEngine.
 	editor textArea model: self.
-	
-	toleranceRate := CoToleranceFilter rate.
-	CoToleranceFilter disable.
+
+	toleranceRate := CoToleranceBin rate.
+	CoToleranceBin disable
 ]
 
 { #category : 'running' }
@@ -162,8 +162,8 @@ CompletionEngineTest >> tearDown [
 
 	interactionEngine closeMenu.
 	editor textArea delete.
-	
-	CoToleranceFilter rate: toleranceRate.
+
+	CoToleranceBin rate: toleranceRate.
 	super tearDown
 ]
 

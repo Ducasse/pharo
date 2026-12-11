@@ -46,7 +46,8 @@ CoASTResultSetBuilder >> configureFetcher: aFetcher forNode: aNode [
 
 	| completion |
 	completion := CoBinnedResultSet fetcher: aFetcher.
-	completion filter: (CoBeginsWithFilter caseSensitive: NECPreferences caseSensitive filterString: completionContext completionToken).
+	completion filter:
+		(CoBeginsWithFilter caseSensitive: NECPreferences caseSensitive filterString: completionContext completionToken).
 	completion replaceFilterWith: (CoCaseSensitiveBeginsWithFilter filterString: completionContext completionToken).
 	^ completion
 ]

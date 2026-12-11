@@ -16,7 +16,39 @@ CoGlobalVariableFetcher >> completionClass: aClass [
 ]
 
 { #category : 'enumerating' }
+CoGlobalVariableFetcher >> entriesDo2: aBlock [
+
+	| compl size |
+	compl := filter completionString.
+	size := compl size.
+	
+	self systemNavigation 
+		allGlobalNamesStartingWith: compl " this expression was to favor beginning of the word over the rest (self tokenToCheckFrom: compl withSize: size )" 
+		do:  [ :e |
+				aBlock value: ((CoGlobalEntry contents: e node: astNode)
+						 fetcherName: self class name;
+						 yourself) ]
+		caseSensitive: false
+]
+
+{ #category : 'enumerating' }
 CoGlobalVariableFetcher >> entriesDo: aBlock [
+
+	| compl size |
+	compl := filter completionString.
+	size := compl size.
+	
+	self systemNavigation 
+		allGlobalNamesStartingWith: compl " this expression was to favor beginning of the word over the rest (self tokenToCheckFrom: compl withSize: size )" 
+		do:  [ :e |
+				aBlock value: ((CoGlobalEntry contents: e node: astNode)
+						 fetcherName: self class name;
+						 yourself) ]
+		caseSensitive: false
+]
+
+{ #category : 'enumerating' }
+CoGlobalVariableFetcher >> entriesDoWithToken: aBlock [
 
 	| compl size |
 	compl := filter completionString.

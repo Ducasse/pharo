@@ -1,38 +1,64 @@
+"
+I represent one kind of match of the completion token inside a `CoBinnedResultSet`, such as the entries beginning with the token, the approximate matches or the abbreviations.
+
+My subclasses define what matches: `accepts: anEntry for: aFilter` answers whether an entry belongs to me for the token and case sensitivity of a begins-with filter. I keep the entries added to me (`add:for:`, `results`) until the result set changes its filter and empties me (`discardResults`). A subclass may keep its entries in its own order.
+
+## Examples
+
+```
+CoBeginsWithBin instanceOnMistypedDegree.
+CoToleranceBin instanceOnMistypedDegree.
+CoSubsequenceBin instanceOnMistypedDegree
+```
+
+## Design Rationale
+
+- I hold no token: the filter is passed with each request, so the same bin can judge entries for the token being typed while the fetchers are being narrowed.
+
+## Usage
+
+1. `CoBinnedResultSet>>initialize` creates its bins, in the order they should appear in the results.
+2. `CoBinsFilter>>accepts:` asks the bins whether a fetcher should produce an entry; `CoBinnedResultSet>>addToBin:` adds each fetched entry to the first bin accepting it.
+3. `CoBinnedResultSet>>results` concatenates the `results` of its bins; `CoBinnedResultSet>>replaceFilterWith:` empties them with `discardResults`.
+
+I am mutable and belong to a single result set.
+"
 Class {
 	#name : 'CoResultBin',
 	#superclass : 'Object',
 	#instVars : [
-		'resultSet',
 		'results'
 	],
 	#category : 'HeuristicCompletion-Model',
 	#package : 'HeuristicCompletion-Model'
 }
 
-{ #category : 'instance creation' }
-CoResultBin class >> on: aCoBinnedResultSet [ 
-	
-	^ self new
-		resultSet: aCoBinnedResultSet;
-		yourself
-]
-
 { #category : 'testing' }
-CoResultBin >> accepts: anEntry [
+CoResultBin >> accepts: anEntry for: aFilter [
+	"Answer whether anEntry belongs to me for the completion token and case sensitivity of aFilter."
 
-	^ false
+	^ self subclassResponsibility
 ]
 
 { #category : 'adding' }
-CoResultBin >> add: aCoGlobalEntry [ 
-	
-	results add: aCoGlobalEntry
+CoResultBin >> add: anEntry for: aFilter [
+
+	results add: anEntry
 ]
 
-{ #category : 'as yet unclassified' }
+{ #category : 'initialization' }
 CoResultBin >> discardResults [
-	
+
 	results removeAll
+]
+
+{ #category : 'private - demo' }
+CoResultBin >> fillWithDemoEntries [
+	"Add the demo entries I accept for the demo token."
+
+	| filter |
+	filter := CoBinnedResultSet demoFilter.
+	CoBinnedResultSet demoEntries select: [ :each | self accepts: each for: filter ] thenDo: [ :each | self add: each for: filter ]
 ]
 
 { #category : 'initialization' }
@@ -40,11 +66,6 @@ CoResultBin >> initialize [
 
 	super initialize.
 	results := OrderedCollection new
-]
-
-{ #category : 'accessing' }
-CoResultBin >> resultSet: aCoBinnedResultSet [ 
-	resultSet := aCoBinnedResultSet
 ]
 
 { #category : 'accessing' }

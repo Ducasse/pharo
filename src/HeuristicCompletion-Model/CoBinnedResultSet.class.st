@@ -1,19 +1,37 @@
 "
-I am the main entry point of the completion system.
-I am built from a (potentially composed) fetcher and a filter-string.
+I am the result set of the completion: I group the entries of a fetcher in bins, so that the entries beginning with the completion token come first, then the approximate matches (typos), then the entries containing the characters of the token in order (abbreviations, such as `dgr` for `degree`).
 
-When asked for results, I fetch them from the fetcher.
-Internally, I keep also a list of already fetched results to avoid fetching many times the same.
-This is particularly useful when the filter is being narrowed (e.g., we go from a filter 'ab' to a filter 'abc').
-In such a case, some of the results already fetched are still valid, and the fetcher state is valid too.
-  => we then filter the subresults and change the fetcher filter
-In case the filter is being broadened (e.g., we go from 'abc' to 'ab'), all results we already have are valid, but probably lots of other results were filtered already. So we reset both the results and the fetcher and restart the search.
+I am built on a (possibly composed) fetcher and a begins-with filter, which carries the completion token and the case sensitivity. My bins (`CoBeginsWithBin`, `CoToleranceBin`, `CoSubsequenceBin`) decide which entries match; I put each entry in the first bin accepting it, and `results` answers the bins concatenated. My API: `first:`, `isNotEmpty`, `replaceFilterWith:`, `resetFilter`, `fetchAll`.
+
+## Examples
+
+```
+CoBinnedResultSet exampleOnMistypedDegree
+```
+
+## Design Rationale
+
+- The bins are the only place where matching is defined. The fetchers do not know about them: they receive a `CoBinsFilter` that accepts an entry when one of my bins does, so they keep filtering lazily, close to the source, and the narrow-history fetcher keeps working.
+- This replaces the former `CoToleranceFilter`, which decorated the begins-with filter and reordered the results after the fact; a new kind of match is now a new bin, not a new filter decorator.
+- The bins receive the begins-with filter rather than reading the token from me: the fetcher filter is replaced before I change my own filter, and the bins must judge entries for the new token.
+
+## Usage
+
+1. `CoASTResultSetBuilder>>configureFetcher:forNode:` creates me with `fetcher:` and sets my filter.
+2. `CoCompletionContext` keeps me as its completion: it asks me for `first: 20` entries to fill the menu (`CoCompletionContext>>entries`) and whether I have entries (`isNotEmpty`).
+3. When the user types or deletes characters, `CoCompletionContext>>narrowWith:` sends me `replaceFilterWith:`: I narrow or broaden my fetcher and empty my bins, which refill on the next request.
+
+I am mutable and live as long as one completion session; I am not meant to be shared between processes.
+
+## Implementation Notes
+
+- I fetch lazily: `fetch:` pulls entries until enough of them landed in a bin, so an exact match found late can come after approximate matches found earlier only if more entries are requested.
+- Narrowing reuses what was fetched for the shorter token. This is exact for the begins-with and subsequence bins, whose matches only shrink when the token grows; the tolerance bin allows more edits for longer tokens, so it may miss a few entries until the token is broadened again.
 "
 Class {
 	#name : 'CoBinnedResultSet',
 	#superclass : 'Object',
 	#instVars : [
-		'results',
 		'fetcher',
 		'filter',
 		'bins'
@@ -26,12 +44,46 @@ Class {
 	#tag : 'Core'
 }
 
+{ #category : 'private - demo' }
+CoBinnedResultSet class >> demoEntries [
+
+	^ #( 'degree' 'size' 'degreesToRadians' 'dgreeLabel' 'drgee' 'digger' 'diagreement' ) collect: [ :each |
+		  NECEntry contents: each node: nil ]
+]
+
+{ #category : 'private - demo' }
+CoBinnedResultSet class >> demoFilter [
+
+	^ CoCaseSensitiveBeginsWithFilter filterString: 'dgree'
+]
+
+{ #category : 'examples' }
+CoBinnedResultSet class >> exampleOnMistypedDegree [
+	"The entries found for the token dgree, bin by bin: those beginning with it, the close ones from the closest, and those containing its characters in order."
+
+	<example>
+	| resultSet |
+	resultSet := self instanceOnMistypedDegree.
+	resultSet fetchAll.
+	^ (resultSet bins collect: [ :bin | bin class name -> (bin results collect: [ :each | each contents ] as: Array) ] as: Array)
+		  inspect
+]
+
 { #category : 'instance creation' }
 CoBinnedResultSet class >> fetcher: aFetcher [
 
 	^ self new
 		fetcher: aFetcher;
 		yourself
+]
+
+{ #category : 'instances' }
+CoBinnedResultSet class >> instanceOnMistypedDegree [
+
+	<sampleInstance>
+	^ (self fetcher: (CoCollectionFetcher onCollection: self demoEntries))
+		  filter: self demoFilter;
+		  yourself
 ]
 
 { #category : 'instance creation' }
@@ -56,10 +108,32 @@ CoBinnedResultSet class >> sorterClass: aClass [
 	SorterClass := aClass
 ]
 
+{ #category : 'fetching' }
+CoBinnedResultSet >> addToBin: anEntry [
+	"Put anEntry in the first bin accepting it. Answer whether a bin took it."
+
+	bins detect: [ :bin | bin accepts: anEntry for: filter ] ifFound: [ :bin |
+		bin add: anEntry for: filter.
+		^ true ].
+	^ false
+]
+
+{ #category : 'accessing' }
+CoBinnedResultSet >> bins [
+
+	^ bins
+]
+
 { #category : 'accessing' }
 CoBinnedResultSet >> completionToken [
 
 	^ filter completionString
+]
+
+{ #category : 'private' }
+CoBinnedResultSet >> discardResults [
+
+	bins do: [ :bin | bin discardResults ]
 ]
 
 { #category : 'enumerating' }
@@ -71,27 +145,18 @@ CoBinnedResultSet >> ensureResults: aSize [
 
 { #category : 'fetching' }
 CoBinnedResultSet >> fetch: requiredNumber [
+	"Pull entries from the fetcher until requiredNumber of them landed in a bin, or the fetcher is exhausted."
 
-	| fetched |	
+	| fetched |
 	fetched := 0.
-	[fetched < requiredNumber] whileTrue: [
-		| newResult |
-		newResult := fetcher next.
-		newResult ifNil: [ ^ nil ].
-		bins
-			detect: [ :bin |
-				bin accepts: newResult ]
-			ifFound: [ :theBin | 
-				theBin add: newResult.
-				fetched := fetched + 1 ].
-	]
+	[ fetched < requiredNumber and: [ fetcher atEnd not ] ] whileTrue: [
+		fetcher next ifNotNil: [ :newResult | (self addToBin: newResult) ifTrue: [ fetched := fetched + 1 ] ] ]
 ]
 
 { #category : 'fetching' }
 CoBinnedResultSet >> fetchAll [
 
-	1halt.
-	results addAll: fetcher upToEnd
+	fetcher upToEnd do: [ :each | self addToBin: each ]
 ]
 
 { #category : 'accessing' }
@@ -105,6 +170,13 @@ CoBinnedResultSet >> fetcher: anObject [
 	fetcher := anObject
 ]
 
+{ #category : 'private' }
+CoBinnedResultSet >> fetcherFilterFor: aFilter [
+	"The fetchers produce every entry one of my bins accepts for aFilter."
+
+	^ CoBinsFilter bins: bins decoree: aFilter
+]
+
 { #category : 'accessing' }
 CoBinnedResultSet >> filter [
 
@@ -115,7 +187,7 @@ CoBinnedResultSet >> filter [
 CoBinnedResultSet >> filter: aFilter [
 
 	filter := aFilter.
-	"fetcher filter: filter"
+	fetcher filter: (self fetcherFilterFor: filter)
 ]
 
 { #category : 'enumerating' }
@@ -146,43 +218,49 @@ CoBinnedResultSet >> initialize [
 
 	super initialize.
 	filter := CoFilter empty.
-	
 	bins := OrderedCollection new.
-	bins add: (CoBeginsWithBin on: self).
-	bins add: (CoToleranceBin on: self)
+	bins
+		add: CoBeginsWithBin new;
+		add: CoToleranceBin new;
+		add: CoSubsequenceBin new
+]
+
+{ #category : 'testing' }
+CoBinnedResultSet >> isNotEmpty [
+
+	^ self results isNotEmpty or: [ fetcher atEnd not ]
 ]
 
 { #category : 'testing' }
 CoBinnedResultSet >> notEmpty [
 
-	^ self results notEmpty or: [ fetcher atEnd not ]
+	self
+		deprecated: 'Use isNotEmpty'
+		on: '2026-12-10'
+		in: #Pharo15
+		transformWith: '`@rec notEmpty' -> '`@rec isNotEmpty'.
+	^ self isNotEmpty
 ]
 
 { #category : 'api-filtering' }
 CoBinnedResultSet >> replaceFilterWith: newFilter [
 
-	"Narrow results"
+	| fetcherFilter |
 	newFilter completionString = filter completionString ifTrue: [ ^ self ].
-
-	newFilter completionString size >= filter completionString size
-		ifTrue: [
-			"Filter existing results"
-			fetcher := fetcher narrowFilter: newFilter narrowKey: newFilter completionString ]
-		ifFalse: [
-			"Smaller filter, reset results and filter"
-			fetcher := fetcher unnarrowFilter: newFilter narrowKey: newFilter completionString ].
-
-	bins do: [ :bin | bin discardResults ].
+	fetcherFilter := self fetcherFilterFor: newFilter.
+	fetcher := newFilter completionString size >= filter completionString size
+		           ifTrue: [ fetcher narrowFilter: fetcherFilter narrowKey: newFilter completionString ]
+		           ifFalse: [ fetcher unnarrowFilter: fetcherFilter narrowKey: newFilter completionString ].
+	self discardResults.
 	filter := newFilter
 ]
 
 { #category : 'api-filtering' }
 CoBinnedResultSet >> resetFilter [
 
-1halt.
-	results removeAll.
+	self discardResults.
 	fetcher reset.
-	fetcher filter: CoFilter empty
+	self filter: CoFilter empty
 ]
 
 { #category : 'accessing' }

@@ -314,6 +314,29 @@ CoCompletionEngineTest >> testOpenMenuCreatesCompletionContext [
 	self assert: interactionEngine hasCompletionContext
 ]
 
+{ #category : 'tests - keyboard' }
+CoCompletionEngineTest >> testTabInsertsUpToNextWord [
+
+	| firstText firstMenuOpen selected secondText secondMenuOpen |
+	self setEditorTextWithCaret: 'self asOrd|'.
+	editor textArea openInWorld.
+	"The menu opens in the world: keep the UI process from drawing it, and so fetching entries, while this process fetches them too"
+	[
+		interactionEngine openMenu.
+		editor keyDown: (self keyboardEventFor: Character tab).
+		firstText := self editorTextWithCaret.
+		firstMenuOpen := interactionEngine isMenuOpen.
+		selected := (interactionEngine context entries at: interactionEngine menuMorph selectedIndex) contents.
+		editor keyDown: (self keyboardEventFor: Character tab).
+		secondText := self editorTextWithCaret.
+		secondMenuOpen := interactionEngine isMenuOpen ] valueUnpreemptively.
+
+	self assert: firstText equals: 'self asOrdered|'.
+	self assert: firstMenuOpen.
+	self assert: (secondText beginsWith: 'self ' , selected).
+	self deny: secondMenuOpen
+]
+
 { #category : 'tests - interaction' }
 CoCompletionEngineTest >> testTypeCharacterWithoutResultsDoesNotCloseContext [
 
