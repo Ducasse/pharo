@@ -44,6 +44,14 @@ Class {
 	#tag : 'Core'
 }
 
+{ #category : 'accessing' }
+CoBinnedResultSet class >> approximateMatchesLimit [
+	"Answer how many approximate matches (tolerance and subsequence bins) a fetch may collect before it stops, even if it has not found enough exact matches.
+	200 bounds the cost of a scan when the token has few exact matches (a typo or an abbreviation reads every name otherwise), while being too large for the noise of the early fetchers to fill, unlike the 20 entries of a menu page."
+
+	^ 200
+]
+
 { #category : 'private - demo' }
 CoBinnedResultSet class >> demoEntries [
 
@@ -119,6 +127,13 @@ CoBinnedResultSet >> addToBin: anEntry [
 ]
 
 { #category : 'accessing' }
+CoBinnedResultSet >> approximateMatchesCount [
+	"Answer how many entries the bins after the begins-with one hold."
+
+	^ bins allButFirst inject: 0 into: [ :sum :bin | sum + bin results size ]
+]
+
+{ #category : 'accessing' }
 CoBinnedResultSet >> bins [
 
 	^ bins
@@ -145,12 +160,16 @@ CoBinnedResultSet >> ensureResults: aSize [
 
 { #category : 'fetching' }
 CoBinnedResultSet >> fetch: requiredNumber [
-	"Pull entries from the fetcher until requiredNumber of them landed in a bin, or the fetcher is exhausted."
+	"Pull entries from the fetcher until requiredNumber of them landed in the first (begins-with) bin, the other bins hold self class approximateMatchesLimit entries, or the fetcher is exhausted.
+	Only exact matches count: approximate matches found early (BlAnimation for BlL) must not end the scan before the exact ones (BlLinearLayout) are reached."
 
-	| fetched |
-	fetched := 0.
-	[ fetched < requiredNumber and: [ fetcher atEnd not ] ] whileTrue: [
-		fetcher next ifNotNil: [ :newResult | (self addToBin: newResult) ifTrue: [ fetched := fetched + 1 ] ] ]
+	| exactBin exactTarget |
+	exactBin := bins first.
+	exactTarget := exactBin results size + requiredNumber.
+	[
+		exactBin results size < exactTarget and: [
+			self approximateMatchesCount < self class approximateMatchesLimit and: [ fetcher atEnd not ] ] ] whileTrue: [
+		fetcher next ifNotNil: [ :newResult | self addToBin: newResult ] ]
 ]
 
 { #category : 'fetching' }
@@ -215,14 +234,15 @@ CoBinnedResultSet >> hasMoreElements [
 
 { #category : 'initialization' }
 CoBinnedResultSet >> initialize [
+	"The bins in priority order: names beginning with the token, then abbreviations (scored subsequences), then typos (edit distance)."
 
 	super initialize.
 	filter := CoFilter empty.
 	bins := OrderedCollection new.
 	bins
 		add: CoBeginsWithBin new;
-		add: CoToleranceBin new;
-		add: CoSubsequenceBin new
+		add: CoSubsequenceBin new;
+		add: CoToleranceBin new
 ]
 
 { #category : 'testing' }

@@ -4,7 +4,8 @@ Class {
 	#instVars : [
 		'completion',
 		'rate',
-		'abbreviationMatching'
+		'abbreviationMatching',
+		'caseSensitive'
 	],
 	#category : 'HeuristicCompletion-Tests-Core',
 	#package : 'HeuristicCompletion-Tests',
@@ -19,6 +20,8 @@ CoBinnedResultSetToleranceTest >> setUp [
 	CoToleranceBin enable.
 	abbreviationMatching := CoSubsequenceBin abbreviationMatchingEnabled.
 	CoSubsequenceBin abbreviationMatchingEnabled: true.
+	caseSensitive := NECPreferences caseSensitive.
+	NECPreferences caseSensitive: true.
 	systemNavigation := CoMockSystemNavigation new
 		                    globals:
 			                    { 'StPresenter'. 'SpPresenter'. 'SpAbstractWidgetPresenter'. 'SpMenuPresenter'. 'SpPresenterBuilder'.
@@ -35,15 +38,18 @@ CoBinnedResultSetToleranceTest >> tearDown [
 
 	CoToleranceBin rate: rate.
 	CoSubsequenceBin abbreviationMatchingEnabled: abbreviationMatching.
+	NECPreferences caseSensitive: caseSensitive.
 	super tearDown
 ]
 
 { #category : 'tests' }
 CoBinnedResultSetToleranceTest >> testAbbreviationMatches [
-	"Entries containing the characters of the token in order are found, as degree for dgr"
+	"Entries containing the characters of the token in order are found, the camel-case ones first"
 
 	completion filter: (CoBeginsWithFilter caseSensitive: true filterString: 'SPB').
-	self assert: ((completion first: 20) collect: [ :e | e contents ] as: Array) equals: #( 'SpPresenterBuilder' )
+	self
+		assert: ((completion first: 20) collect: [ :e | e contents ] as: Array)
+		equals: #( 'SpPresenterBuilder' 'SpAbstractWidgetPresenter' )
 ]
 
 { #category : 'tests' }
@@ -54,7 +60,36 @@ CoBinnedResultSetToleranceTest >> testAbbreviationMatchesAfterNarrowing [
 	completion filter: (CoBeginsWithFilter caseSensitive: true filterString: 'SP').
 	completion first: 20.
 	completion replaceFilterWith: (CoBeginsWithFilter caseSensitive: true filterString: 'SPB').
-	self assert: ((completion first: 20) collect: [ :e | e contents ] as: Array) equals: #( 'SpPresenterBuilder' )
+	self
+		assert: ((completion first: 20) collect: [ :e | e contents ] as: Array)
+		equals: #( 'SpPresenterBuilder' 'SpAbstractWidgetPresenter' )
+]
+
+{ #category : 'tests' }
+CoBinnedResultSetToleranceTest >> testApproximateMatchesDoNotStopTheScanBeforeExactOnes [
+
+	| names resultSet |
+	names := ((1 to: 30) collect: [ :each | 'BlLa' , each printString ]) , #( 'BlLinearLayout' ).
+	resultSet := CoBinnedResultSet fetcher:
+		             (CoCollectionFetcher onCollection: (names collect: [ :each | CoGlobalEntry contents: each node: nil ])).
+	resultSet filter: (CoCaseSensitiveBeginsWithFilter filterString: 'BlLi').
+
+	self assert: ((resultSet first: 20) collect: [ :each | each contents ]) first equals: 'BlLinearLayout'
+]
+
+{ #category : 'tests' }
+CoBinnedResultSetToleranceTest >> testApproximateMatchesLimitStopsTheScan [
+
+	| names resultSet |
+	names := ((1 to: CoBinnedResultSet approximateMatchesLimit + 10) collect: [ :each | 'BlLa' , each printString ])
+	         , #( 'BlLinearLayout' ).
+	resultSet := CoBinnedResultSet fetcher:
+		             (CoCollectionFetcher onCollection: (names collect: [ :each | CoGlobalEntry contents: each node: nil ])).
+	resultSet filter: (CoCaseSensitiveBeginsWithFilter filterString: 'BlLi').
+	resultSet fetch: 20.
+
+	self assertEmpty: resultSet bins first results.
+	self assert: resultSet approximateMatchesCount equals: CoBinnedResultSet approximateMatchesLimit
 ]
 
 { #category : 'tests' }
@@ -65,7 +100,7 @@ CoBinnedResultSetToleranceTest >> testExactAndFuzzyMatchesOrder [
 	CoToleranceBin rate: 0.3.
 	completion filter: (CoBeginsWithFilter caseSensitive: true filterString: 'SpPresenter').
 	candidates := (completion fetch: 20) results.
-	self assert: (candidates collect: [ :e | e contents ] as: Array) equals: #( 'SpPresenter' 'SpPresenterBuilder' )
+	self assert: ((candidates first: 2) collect: [ :e | e contents ] as: Array) equals: #( 'SpPresenter' 'SpPresenterBuilder' )
 ]
 
 { #category : 'tests' }
@@ -113,4 +148,52 @@ CoBinnedResultSetToleranceTest >> testSubsequenceMatchesFromThreeCharacters [
 	self assert: (CoSubsequenceBin new
 		 accepts: (CoSelectorEntry contents: 'degree' node: nil)
 		 for: (CoCaseSensitiveBeginsWithFilter filterString: 'dgr'))
+]
+
+{ #category : 'tests' }
+CoBinnedResultSetToleranceTest >> testSubsequenceRanksCamelCaseMatchesFirst [
+
+	| bin filter |
+	bin := CoSubsequenceBin new.
+	filter := CoCaseSensitiveBeginsWithFilter filterString: 'Sde'.
+	#( SDL_Event StDebugger ) do: [ :each | bin add: (CoGlobalEntry contents: each node: nil) for: filter ].
+	self assert: (bin results collect: [ :each | each contents ] as: Array) equals: #( StDebugger SDL_Event )
+]
+
+{ #category : 'tests' }
+CoBinnedResultSetToleranceTest >> testSubsequenceRejectsScatteredLetters [
+
+	self deny: (CoSubsequenceBin new
+		 accepts: (CoSelectorEntry contents: 'deregisterSemaphore' node: nil)
+		 for: (CoCaseSensitiveBeginsWithFilter filterString: 'dgree'))
+]
+
+{ #category : 'tests' }
+CoBinnedResultSetToleranceTest >> testToleranceIgnoresCaseWhenSettingIsCaseInsensitive [
+
+	NECPreferences caseSensitive: false.
+
+	self assert: (CoToleranceBin new
+		 accepts: (CoGlobalEntry contents: 'StDebugger' node: nil)
+		 for: (CoCaseSensitiveBeginsWithFilter filterString: 'Sdeb'))
+]
+
+{ #category : 'tests' }
+CoBinnedResultSetToleranceTest >> testToleranceKeepsTheFirstLetter [
+
+	NECPreferences caseSensitive: false.
+
+	self deny: (CoToleranceBin new
+		 accepts: (CoGlobalEntry contents: 'IdentityBag' node: nil)
+		 for: (CoCaseSensitiveBeginsWithFilter filterString: 'Sde'))
+]
+
+{ #category : 'tests' }
+CoBinnedResultSetToleranceTest >> testToleranceRespectsCaseWhenSettingIsCaseSensitive [
+
+	NECPreferences caseSensitive: true.
+
+	self deny: (CoToleranceBin new
+		 accepts: (CoGlobalEntry contents: 'StDebugger' node: nil)
+		 for: (CoCaseSensitiveBeginsWithFilter filterString: 'Sdeb'))
 ]

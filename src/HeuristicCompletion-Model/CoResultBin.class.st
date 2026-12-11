@@ -27,7 +27,8 @@ Class {
 	#name : 'CoResultBin',
 	#superclass : 'Object',
 	#instVars : [
-		'results'
+		'results',
+		'scores'
 	],
 	#category : 'HeuristicCompletion-Model',
 	#package : 'HeuristicCompletion-Model'
@@ -49,7 +50,8 @@ CoResultBin >> add: anEntry for: aFilter [
 { #category : 'initialization' }
 CoResultBin >> discardResults [
 
-	results removeAll
+	results removeAll.
+	scores removeAll
 ]
 
 { #category : 'private - demo' }
@@ -65,7 +67,24 @@ CoResultBin >> fillWithDemoEntries [
 CoResultBin >> initialize [
 
 	super initialize.
-	results := OrderedCollection new
+	results := OrderedCollection new.
+	scores := IdentityDictionary new
+]
+
+{ #category : 'adding' }
+CoResultBin >> insert: anEntry score: aScore before: aBlock [
+	"Add anEntry to my results at its place in their order, aBlock answering whether a score comes before another one; equal scores are ordered by contents.
+	The score of each result is kept, so adding an entry computes one score instead of sorting all the results again, which compared scores recomputed for every pair."
+
+	| index |
+	scores at: anEntry put: aScore.
+	index := results findFirst: [ :each |
+		         | other |
+		         other := scores at: each.
+		         (aBlock value: aScore value: other) or: [ aScore = other and: [ anEntry contents < each contents ] ] ].
+	index = 0
+		ifTrue: [ results addLast: anEntry ]
+		ifFalse: [ results add: anEntry beforeIndex: index ]
 ]
 
 { #category : 'accessing' }

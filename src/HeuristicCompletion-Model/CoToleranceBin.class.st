@@ -36,7 +36,9 @@ Class {
 
 { #category : 'algorithms' }
 CoToleranceBin class >> damerauLevenshteinPrefixDistanceOf: token in: candidate maxDistance: maxDistance [
-	"Answer the smallest optimal string alignment distance between token and a prefix of candidate, whatever its length, or nil when it exceeds maxDistance. A missing or extra letter in the token then costs one edit, instead of shifting all the letters after it."
+	"Answer the smallest optimal string alignment distance between token and a prefix of candidate at least as long as token (or candidate itself when it is shorter), or nil when it exceeds maxDistance.
+	A letter missing from the token then costs one edit (dgree for degree), instead of shifting all the letters after it.
+	Shorter prefixes are left out: otherwise dropping the last typed letters would count as an edit, and BlL would match every name starting with Bl."
 
 	| previousRow currentRow twoRowsBack minInRow cost value |
 	previousRow := (0 to: candidate size) asArray.
@@ -57,7 +59,7 @@ CoToleranceBin class >> damerauLevenshteinPrefixDistanceOf: token in: candidate 
 		minInRow > maxDistance ifTrue: [ ^ nil ].
 		twoRowsBack := previousRow.
 		previousRow := currentRow ].
-	value := previousRow min.
+	value := (previousRow copyFrom: (token size min: candidate size) + 1 to: previousRow size) min.
 	^ value > maxDistance
 		  ifTrue: [ nil ]
 		  ifFalse: [ value ]
@@ -65,8 +67,9 @@ CoToleranceBin class >> damerauLevenshteinPrefixDistanceOf: token in: candidate 
 
 { #category : 'default values' }
 CoToleranceBin class >> defaultMinimumTokenSize [
+	"Answer 4: on 3 characters one edit is a third of the token, so BlL matched every name starting with Bl plus any letter (BlAnimation...). Shorter tokens are left to the begins-with and subsequence bins."
 
-	^ 2
+	^ 4
 ]
 
 { #category : 'default values' }
@@ -141,7 +144,8 @@ CoToleranceBin class >> reset [
 
 { #category : 'algorithms' }
 CoToleranceBin class >> scoreForCandidate: aCandidateString token: aTokenString caseSensitive: aBoolean [
-	"Answer how far the start of aCandidateString is from aTokenString, between 0 (excluded) and 1, or nil when the candidate is not an approximate match: it begins with the token, it is too far, or the tolerance does not apply."
+	"Answer how far the start of aCandidateString is from aTokenString, between 0 (excluded) and 1, or nil when the candidate is not an approximate match: it begins with the token, it does not begin with the first character of the token, it is too far, or the tolerance does not apply.
+	The first character is never an edit: a typo rarely hits the first letter, and allowing it brought names such as IdentityBag for Sde."
 
 	| candidate token maxEdits distance |
 	candidate := aCandidateString asString.
@@ -150,6 +154,7 @@ CoToleranceBin class >> scoreForCandidate: aCandidateString token: aTokenString 
 		candidate := candidate asLowercase.
 		token := token asLowercase ].
 	(self shouldTryFuzzyFor: token candidate: candidate) ifFalse: [ ^ nil ].
+	candidate first = token first ifFalse: [ ^ nil ].
 	(candidate beginsWith: token) ifTrue: [ ^ nil ].
 	maxEdits := (Rate * token size) floor.
 	maxEdits <= 0 ifTrue: [ ^ nil ].
@@ -181,18 +186,12 @@ CoToleranceBin >> accepts: anEntry for: aFilter [
 CoToleranceBin >> add: anEntry for: aFilter [
 	"Keep the approximate matches ordered from the closest to the farthest, then alphabetically."
 
-	super add: anEntry for: aFilter.
-	results sort: [ :a :b |
-		| scoreA scoreB |
-		scoreA := self scoreOf: a for: aFilter.
-		scoreB := self scoreOf: b for: aFilter.
-		scoreA = scoreB
-			ifTrue: [ a contents <= b contents ]
-			ifFalse: [ scoreA < scoreB ] ]
+	self insert: anEntry score: (self scoreOf: anEntry for: aFilter) before: [ :score :other | score < other ]
 ]
 
 { #category : 'private' }
 CoToleranceBin >> scoreOf: anEntry for: aFilter [
+	"Compare with the case sensitivity of the Code Completion settings, not with the one of aFilter: the result set builders may give a case-sensitive filter whatever the setting."
 
-	^ self class scoreForCandidate: anEntry contents token: aFilter completionString caseSensitive: aFilter isCaseSensitive
+	^ self class scoreForCandidate: anEntry contents token: aFilter completionString caseSensitive: NECPreferences caseSensitive
 ]
